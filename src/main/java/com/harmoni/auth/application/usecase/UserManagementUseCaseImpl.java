@@ -62,6 +62,7 @@ public class UserManagementUseCaseImpl implements UserManagementUseCase {
         userDto.setPassword(passwordEncoder.encode(userDto.getPassword()));
 
         requireCanAssign(userDto);
+        validateAssignments(userDto);
 
         // Create and save user
         User user = userDto.toUser();
@@ -103,6 +104,7 @@ public class UserManagementUseCaseImpl implements UserManagementUseCase {
         }
 
         requireCanAssign(userDto);
+        validateAssignments(userDto);
 
         // Update user, preserving the fields the edit payload does not carry
         User user = userDto.toUser();
@@ -162,7 +164,7 @@ public class UserManagementUseCaseImpl implements UserManagementUseCase {
     private List<UserRoleKey> toAssignments(Integer userId, UserDto userDto) {
         if (userDto.getAssignments() != null) {
             return userDto.getAssignments().stream()
-                    .map(assignment -> assignment.toKey(Long.valueOf(userId)))
+                    .map(assignment -> requireScopedId(assignment).toKey(Long.valueOf(userId)))
                     .toList();
         }
         if (userDto.getRoleIds() != null) {
@@ -175,5 +177,30 @@ public class UserManagementUseCaseImpl implements UserManagementUseCase {
                     .toList();
         }
         return List.of();
+    }
+
+    /**
+     * Rejects brand/chain/store assignments without a concrete scope id. A zero or
+     * missing id is the legacy "unset" default; storing it produces scopes the
+     * dashboard cannot resolve to a real brand.
+     *
+     * @param assignment the assignment being saved
+     * @return the same assignment when it is valid
+     * @throws IllegalArgumentException when a scoped assignment has no positive id
+     */
+    private AssignmentDto requireScopedId(AssignmentDto assignment) {
+        String type = assignment.getScopeType();
+        boolean scoped = "BRAND".equals(type) || "CHAIN".equals(type) || "STORE".equals(type);
+        if (scoped && (assignment.getScopeId() == null || assignment.getScopeId() <= 0)) {
+            throw new IllegalArgumentException("A scope id is required for " + type + " assignments");
+        }
+        return assignment;
+    }
+
+    private void validateAssignments(UserDto userDto) {
+        if (userDto.getAssignments() == null) {
+            return;
+        }
+        userDto.getAssignments().forEach(this::requireScopedId);
     }
 }

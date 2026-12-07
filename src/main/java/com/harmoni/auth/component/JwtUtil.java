@@ -11,7 +11,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -53,12 +56,40 @@ public class JwtUtil {
                 .subject(username)
                 .issuedAt(Date.from(now))
                 .claim("userId", userId)
-                .claim("roles", roles)
+                .claim("roles", compactRoles(roles))
                 .claim("permissions", permissions)
                 .claim("scopes", scopes)
                 .expiration(Date.from(now.plusMillis(expiredTime)))
                 .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(secretKey)))
                 .compact();
+    }
+
+    /**
+     * Reduces each role to the fields the gateway and filters actually consume.
+     * Serialising the full Role objects also serialised their permission sets,
+     * which made the access token grow with every permission added and could
+     * push ordinary API calls past the server's request-header limit.
+     */
+    private static List<Map<String, String>> compactRoles(List<Role> roles) {
+        if (roles == null) {
+            return List.of();
+        }
+        return roles.stream()
+                .filter(Objects::nonNull)
+                .map(role -> {
+                    Map<String, String> compact = new LinkedHashMap<>();
+                    if (role.getName() != null) {
+                        compact.put("name", role.getName());
+                    }
+                    if (role.getCode() != null) {
+                        compact.put("code", role.getCode());
+                    }
+                    if (role.getScopeType() != null) {
+                        compact.put("scopeType", role.getScopeType());
+                    }
+                    return compact;
+                })
+                .toList();
     }
 
     /**
